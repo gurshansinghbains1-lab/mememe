@@ -1,5 +1,6 @@
 import ctypes
 import os
+import threading
 import time
 from functools import lru_cache
 from typing import Dict, List, Optional
@@ -154,17 +155,25 @@ def add_video_track(peer_connection : int, sync_source_id : int = 42, canonical_
 	return video_track
 
 
+@ctypes.CFUNCTYPE(None, ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_void_p)
+def on_sdp_ready(peer_id : int, sdp : bytes, sdp_type : int, context_pointer : int) -> None:
+	ctypes.cast(context_pointer, ctypes.py_object).value.set()
+
+
 def negotiate_sdp(peer_connection : int, sdp_offer : str) -> Optional[str]:
 	rtc_library = create_static_rtc_library()
-	rtc_library.rtcSetRemoteDescription(peer_connection, sdp_offer.encode('utf-8'), b'offer')
-	buffer_size = 16384
-	buffer_string = ctypes.create_string_buffer(buffer_size)
-	wait_limit = time.monotonic() + 5
+	sdp_ready_event = threading.Event()
 
-	while time.monotonic() < wait_limit:
-		if rtc_library.rtcGetLocalDescription(peer_connection, buffer_string, buffer_size) > 0:
-			return buffer_string.value.decode()
-		time.sleep(0.05)
+	rtc_library.rtcSetUserPointer(peer_connection, id(sdp_ready_event))
+	rtc_library.rtcSetLocalDescriptionCallback(peer_connection, on_sdp_ready)
+	rtc_library.rtcSetRemoteDescription(peer_connection, sdp_offer.encode('utf-8'), b'offer')
+
+	sdp_ready_event.wait(timeout = 5)
+	sdp_buffer_size = 16384
+	sdp_buffer = ctypes.create_string_buffer(sdp_buffer_size)
+
+	if rtc_library.rtcGetLocalDescription(peer_connection, sdp_buffer, sdp_buffer_size) > 0:
+		return sdp_buffer.value.decode()
 
 	return None
 

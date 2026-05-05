@@ -1,3 +1,5 @@
+import asyncio
+
 from starlette.requests import Request
 from starlette.responses import Response
 from starlette.status import HTTP_201_CREATED, HTTP_404_NOT_FOUND
@@ -25,7 +27,7 @@ async def post_stream(request : Request) -> Response:
 
 	if session_id:
 		sdp_offer = (await request.body()).decode()
-		sdp_answer = rtc_store.add_rtc_viewer(session_id, sdp_offer)
+		sdp_answer = await asyncio.to_thread(rtc_store.add_rtc_viewer, session_id, sdp_offer)
 
 		if sdp_answer:
 			return Response(sdp_answer, status_code = HTTP_201_CREATED, media_type = 'application/sdp')
